@@ -21,10 +21,10 @@ def entorno(tmp_path, monkeypatch):
     return app.test_client(), db, estado, eventos
 
 
-def ejecucion(id_benchmark, version, n, tiempo, speedup):
+def ejecucion(id_benchmark, version, n, tiempo, speedup, temp_max=60.0, throttling=False):
     return {"id_benchmark": id_benchmark, "fecha": "2026-11-24T10:00:00", "version": version,
             "n_trabajadores": n, "tiempo_s": tiempo, "speedup": speedup,
-            "temp_cpu_inicio": 50.0, "temp_cpu_max": 60.0, "throttling": False}
+            "temp_cpu_inicio": 50.0, "temp_cpu_max": temp_max, "throttling": throttling}
 
 
 def test_pagina_principal(entorno):
@@ -142,6 +142,26 @@ def test_resultados_medias_y_lo_que_falta(entorno):
     assert datos["faltan_procesos"] == [1, 3]
     assert datos["total_ejecuciones"] == 9
     assert datos["benchmarks"] == 3
+    assert datos["ejecuciones_calor"] == []
+
+
+def test_ejecuciones_con_calor_se_separan_pero_no_se_borran(entorno):
+    cliente, db, *_ = entorno
+    db.guardar_ejecucion(ejecucion(40, "procesos", 4, 2.0, 3.82, temp_max=78.8))
+    db.guardar_ejecucion(ejecucion(41, "procesos", 4, 2.0, 3.80, temp_max=82.9))
+    db.guardar_ejecucion(ejecucion(42, "procesos", 4, 2.3, 3.31, temp_max=84.2))          # calor
+    db.guardar_ejecucion(ejecucion(43, "procesos", 4, 2.2, 3.50, temp_max=79.0, throttling=True))
+
+    datos = cliente.get("/api/resultados").get_json()
+    normal, calor = datos["procesos"]["4"], datos["procesos_calor"]["4"]
+    assert normal["ejecuciones"] == 2
+    assert normal["speedup_medio"] == pytest.approx(3.81)       # solo 40 y 41
+    assert calor["ejecuciones"] == 2
+    assert calor["speedup_medio"] == pytest.approx((3.31 + 3.50) / 2)
+    assert [e["id_benchmark"] for e in datos["ejecuciones_calor"]] == [43, 42]  # recientes primero
+    assert datos["total_ejecuciones"] == 4                       # no se ha borrado ninguna
+    assert datos["temp_max"] == 84.2
+    assert datos["faltan_procesos"] == [1, 2, 3]
 
 
 def test_imagen_y_su_paleta(entorno):

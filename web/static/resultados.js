@@ -47,6 +47,9 @@ function crearGraficas() {
         borderWidth: 2, pointRadius: 6 },
       { label: "Ideal (speedup = nº de procesos)", data: ideal, borderColor: color("--ideal"),
         borderWidth: 2, borderDash: [6, 4], pointRadius: 0 },
+      // Solo puntos (sin línea) y con otra forma, para que no dependa solo del color.
+      { label: "Con calor (media)", data: [], borderColor: color("--serie-2"),
+        backgroundColor: color("--serie-2"), showLine: false, pointRadius: 7, pointStyle: "rectRot" },
     ] },
     options: { animation: false, maintainAspectRatio: false, responsive: true,
                interaction: { mode: "index", intersect: false },
@@ -80,9 +83,11 @@ function pintar(r) {
   $("speedup-hilos").textContent = r.hilos ? num(r.hilos.speedup_medio) + "×" : "—";
   $("tiempos").textContent = r.secuencial && pMax
     ? `${num(r.secuencial.tiempo_medio, 1)} s → ${num(pMax.tiempo_medio, 1)} s` : "—";
+  const nCalor = r.ejecuciones_calor.length;
   $("base-datos").textContent = r.total_ejecuciones
     ? `Basado en ${r.total_ejecuciones} ejecuciones de ${r.benchmarks} benchmarks` +
-      (pMax ? ` (${pMax.ejecuciones} con ${MAX_PROCESOS} procesos).` : ".")
+      (pMax ? ` (${pMax.ejecuciones} normales con ${MAX_PROCESOS} procesos).` : ".") +
+      (nCalor ? ` ${nCalor} con calor, contadas aparte.` : "")
     : "Todavía no hay ejecuciones: lanza un benchmark.";
 
   // Aviso si faltan N
@@ -101,8 +106,21 @@ function pintar(r) {
     $("fraccion-serie").textContent = num(f * 100, 1) + " %";
     $("eficiencia").textContent = num((S / N) * 100, 0) + " %";
   }
-  const temps = [r.secuencial, r.hilos, ...Object.values(p)].filter(Boolean).map((f) => f.temp_max).filter((t) => t !== null);
-  $("temp-max").textContent = temps.length ? num(Math.max(...temps), 1) + " °C" : "—";
+  $("temp-max").textContent = r.temp_max !== null ? num(r.temp_max, 1) + " °C" : "—";
+
+  // Ejecuciones con calor: cifra aparte y lista (no se borran, solo se separan)
+  const calorMax = r.procesos_calor[String(MAX_PROCESOS)];
+  $("cifra-calor").hidden = !calorMax;
+  if (calorMax) {
+    $("speedup-calor").textContent = num(calorMax.speedup_medio) + "×";
+    $("n-calor").textContent = `${calorMax.ejecuciones} ejecuci${calorMax.ejecuciones === 1 ? "ón" : "ones"}`;
+  }
+  $("seccion-calor").hidden = r.ejecuciones_calor.length === 0;
+  $("tabla-calor").innerHTML = r.ejecuciones_calor.map((e) => `<tr>
+      <td>${e.id_benchmark}</td><td>${e.fecha.replace("T", " ")}</td><td>${e.version}</td>
+      <td class="num">${e.n_trabajadores}</td><td class="num">${num(e.tiempo_s, 3)} s</td>
+      <td class="num">${num(e.speedup)}</td><td class="num calor">${num(e.temp_cpu_max, 1)} °C</td>
+      <td>${e.throttling === null ? "—" : e.throttling ? "Sí" : "No"}</td></tr>`).join("");
 
   // Tabla
   const filas = [["Secuencial", r.secuencial], ["Hilos", r.hilos],
@@ -122,6 +140,8 @@ function pintar(r) {
   if (!graficas.speedup) return;
   graficas.speedup.data.datasets[0].data =
     graficas.speedup.data.labels.map((n) => (p[n] ? p[n].speedup_medio : null));
+  graficas.speedup.data.datasets[2].data =
+    graficas.speedup.data.labels.map((n) => (r.procesos_calor[n] ? r.procesos_calor[n].speedup_medio : null));
   graficas.speedup.update();
   graficas.tiempos.data.datasets[0].data =
     [r.secuencial, r.hilos, pMax].map((f) => (f ? f.tiempo_medio : null));

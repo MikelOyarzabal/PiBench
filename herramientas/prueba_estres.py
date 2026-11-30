@@ -21,6 +21,7 @@ import psutil
 import requests
 
 TIMEOUT_BENCHMARK_S = 120
+ESPERA_WEB_S = 15  # tiempo que se espera a que responda la web antes de rendirse
 
 
 def buscar_pibench():
@@ -49,6 +50,20 @@ def estado(url):
 def id_imagen(url):
     imagen = estado(url).get("imagen") or {}
     return imagen.get("id_benchmark") or 0
+
+
+def esperar_web(url, segundos=ESPERA_WEB_S):
+    """Espera a que la web responda (por ejemplo, si PiBench se acaba de arrancar).
+    Devuelve True si responde antes de `segundos`."""
+    limite = time.monotonic() + segundos
+    while True:
+        try:
+            estado(url)
+            return True
+        except requests.RequestException:
+            if time.monotonic() >= limite:
+                return False
+            time.sleep(1)
 
 
 def esperar_reposo(url):
@@ -106,10 +121,9 @@ def main():
     principal = buscar_pibench()
     if principal is None:
         sys.exit("No encuentro PiBench: arráncalo antes con `python main.py` en otra terminal.")
-    try:
-        esperar_reposo(args.url)
-    except requests.RequestException:
-        sys.exit(f"No responde la web en {args.url}")
+    if not esperar_web(args.url):
+        sys.exit(f"No responde la web en {args.url} (esperados {ESPERA_WEB_S} s)")
+    esperar_reposo(args.url)
 
     procesos_inicio, memoria_inicio = procesos_y_memoria(principal)
     print(f"PiBench (pid {principal.pid}): {procesos_inicio} procesos, {memoria_inicio:.0f} MB\n")

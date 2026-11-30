@@ -30,6 +30,11 @@
           <span class="resumen-valor" id="speedup-hilos">—</span>
           <span class="resumen-nombre">speedup con <strong>{{ hilos }} hilos</strong></span>
         </div>
+        <div class="resumen-cifra" id="cifra-calor" hidden>
+          <span class="resumen-valor resumen-valor-pequeno calor" id="speedup-calor">—</span>
+          <span class="resumen-nombre">con {{ max_procesos }} procesos <strong>y calor</strong>
+            (<span id="n-calor">—</span>)</span>
+        </div>
         <div class="resumen-cifra">
           <span class="resumen-valor resumen-valor-pequeno" id="tiempos">—</span>
           <span class="resumen-nombre">secuencial → {{ max_procesos }} procesos</span>
@@ -50,7 +55,9 @@
     <section class="tarjeta">
       <h2>Speedup frente a nº de procesos</h2>
       <div class="grafica"><canvas id="grafica-speedup" aria-label="Speedup medio con 1 a 4 procesos frente al ideal"></canvas></div>
-      <p class="ayuda">Speedup = tiempo secuencial / tiempo con N procesos. La línea discontinua es el ideal (speedup = N).</p>
+      <p class="ayuda">Speedup = tiempo secuencial / tiempo con N procesos. La línea discontinua es el ideal
+        (speedup = N). Los puntos naranjas son ejecuciones con calor (throttling o CPU ≥ {{ temp_calor|round|int }} °C),
+        que no entran en la media.</p>
     </section>
 
     <section class="tarjeta">
@@ -82,16 +89,32 @@
           cada proceso recibe varios bloques pequeños.</li>
         <li><strong>Los 4 núcleos no están libres del todo:</strong> el sistema, la web y el monitor
           también los usan.</li>
-        <li><strong>Temperatura:</strong> hacia 85 °C la Pi baja la frecuencia (<em>throttling</em>).
-          Máxima registrada: <strong id="temp-max">—</strong>.</li>
+        <li><strong>Temperatura:</strong> a partir de 80 °C la Pi 5 baja la frecuencia (<em>throttling</em>),
+          y el cálculo con procesos (los 4 núcleos al 100 %) es el que más calienta. Máxima registrada:
+          <strong id="temp-max">—</strong>. Las ejecuciones con calor se muestran aparte.</li>
       </ul>
       <p class="secundario">Eficiencia con <span id="n-max">{{ max_procesos }}</span> procesos
         (speedup / nº de procesos): <strong id="eficiencia">—</strong>.</p>
     </section>
 
+    <!-- Ejecuciones con calor -->
+    <section class="tarjeta ancha" id="seccion-calor" hidden>
+      <h2>Ejecuciones con calor <span class="secundario">· throttling o CPU ≥ {{ temp_calor|round|int }} °C · no se borran, solo se separan</span></h2>
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr><th>Bench.</th><th>Fecha</th><th>Versión</th><th class="num">Trab.</th>
+                <th class="num">Tiempo</th><th class="num">Speedup</th><th class="num">T. máx</th>
+                <th>Throttling</th></tr>
+          </thead>
+          <tbody id="tabla-calor"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Tabla -->
     <section class="tarjeta ancha">
-      <h2>Detalle</h2>
+      <h2>Detalle <span class="secundario">· ejecuciones normales (sin calor)</span></h2>
       <div class="tabla-contenedor">
         <table>
           <thead>

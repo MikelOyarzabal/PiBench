@@ -15,8 +15,8 @@ Resultado típico en la Pi 5 (800×600, 500 iteraciones):
 | Procesos (2) | 3,8 s | 2,0 |
 | Procesos (4) | 2,0 s | 3,85 |
 
-El plan completo y las decisiones de diseño están en [PLAN.md](PLAN.md); el guion de la defensa,
-en [DEFENSA.md](DEFENSA.md). Los resultados medios, en la web: `http://grupo10.local:5000/resultados`.
+El plan completo y las decisiones de diseño están en [PLAN.md](PLAN.md). Los resultados medios,
+en la web: `http://grupo10.local:5000/resultados`.
 
 ## Arquitectura: procesos e hilos
 

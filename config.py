@@ -37,6 +37,12 @@ VALIDEZ_DHT_S = 10           # si una lectura falla, se usa la anterior durante 
 UMBRAL_TEMP_CPU = 75.0       # °C: se enciende el LED de alerta
 HISTERESIS_TEMP = 3.0        # se apaga al bajar de UMBRAL - HISTERESIS (evita parpadeos)
 
+# --- Resultados ---
+# Una ejecución cuenta como "con calor" si hubo throttling o la CPU llegó a esta temperatura.
+# La Pi 5 empieza a bajar la frecuencia a partir de 80 °C (y más fuerte hacia 85 °C), así que
+# esas ejecuciones no son comparables con las demás: /resultados las separa (no se borran).
+TEMP_CALOR = 83.0
+
 # --- Benchmark (fractal de Mandelbrot) ---
 # Tamaño de la imagen y nº máximo de iteraciones por píxel.
 # Ajustar en la Pi para que la versión secuencial tarde unos 5-10 s.

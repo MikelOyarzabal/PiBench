@@ -74,11 +74,11 @@ def crear_app(db, cola_eventos, en_curso, n_procesos):
     def resultados():
         return render_template("resultados.html", max_procesos=config.MAX_PROCESOS,
                                hilos=config.HILOS, ancho=config.ANCHO, alto=config.ALTO,
-                               max_iter=config.MAX_ITER)
+                               max_iter=config.MAX_ITER, temp_calor=config.TEMP_CALOR)
 
     @app.get("/api/resultados")
     def api_resultados():
-        return jsonify(calcular_resultados(db.resumen_resultados(), db.numero_benchmarks()))
+        return jsonify(calcular_resultados(db.todas_las_ejecuciones()))
 
     @app.get("/api/ejecuciones")
     def api_ejecuciones():
@@ -112,24 +112,55 @@ def crear_app(db, cola_eventos, en_curso, n_procesos):
     return app
 
 
-def calcular_resultados(filas, n_benchmarks):
-    """Organiza las medias de la base de datos para la página de resultados.
+def con_calor(ejecucion):
+    """True si en esa ejecución hubo throttling o la CPU llegó a TEMP_CALOR."""
+    return bool(ejecucion["throttling"]) or (ejecucion["temp_cpu_max"] or 0) >= config.TEMP_CALOR
 
-    `filas` viene de BaseDatos.resumen_resultados(). Devuelve la versión secuencial,
-    la de hilos (con config.HILOS hilos), la de procesos para cada N de 1 a
-    MAX_PROCESOS, y qué N no tienen todavía ninguna ejecución.
-    """
-    def buscar(version, n):
-        return next((f for f in filas if f["version"] == version and f["n_trabajadores"] == n), None)
 
-    procesos = {n: buscar("procesos", n) for n in range(1, config.MAX_PROCESOS + 1)}
+def medias(ejecuciones):
+    """Medias de un grupo de ejecuciones (de la misma versión y nº de trabajadores), o None."""
+    if not ejecuciones:
+        return None
+    speedups = [e["speedup"] for e in ejecuciones]
+    temps = [e["temp_cpu_max"] for e in ejecuciones if e["temp_cpu_max"] is not None]
     return {
-        "secuencial": buscar("secuencial", 1),
-        "hilos": buscar("hilos", config.HILOS),
-        "procesos": {str(n): fila for n, fila in procesos.items()},
-        "faltan_procesos": [n for n, fila in procesos.items() if fila is None],
-        "total_ejecuciones": sum(f["ejecuciones"] for f in filas),
-        "benchmarks": n_benchmarks,
+        "n_trabajadores": ejecuciones[0]["n_trabajadores"],
+        "ejecuciones": len(ejecuciones),
+        "tiempo_medio": sum(e["tiempo_s"] for e in ejecuciones) / len(ejecuciones),
+        "speedup_medio": sum(speedups) / len(speedups),
+        "speedup_min": min(speedups),
+        "speedup_max": max(speedups),
+        "temp_max": max(temps) if temps else None,
+    }
+
+
+def calcular_resultados(ejecuciones):
+    """Organiza todas las ejecuciones para la página de resultados.
+
+    Las ejecuciones "con calor" (throttling o CPU >= TEMP_CALOR) se separan: las medias
+    principales son las de las ejecuciones normales y las de calor se dan aparte. No se
+    borra ninguna: solo se cuentan por separado.
+    """
+    def grupo(version, n, calor):
+        return medias([e for e in ejecuciones if e["version"] == version
+                       and e["n_trabajadores"] == n and con_calor(e) == calor])
+
+    ns = range(1, config.MAX_PROCESOS + 1)
+    calientes = [e for e in ejecuciones if con_calor(e)]
+    temps = [e["temp_cpu_max"] for e in ejecuciones if e["temp_cpu_max"] is not None]
+    return {
+        "secuencial": grupo("secuencial", 1, False),
+        "hilos": grupo("hilos", config.HILOS, False),
+        "procesos": {str(n): grupo("procesos", n, False) for n in ns},
+        "procesos_calor": {str(n): grupo("procesos", n, True) for n in ns},
+        # Faltan los N sin ninguna ejecución (ni normal ni con calor).
+        "faltan_procesos": [n for n in ns if not any(
+            e["version"] == "procesos" and e["n_trabajadores"] == n for e in ejecuciones)],
+        "ejecuciones_calor": list(reversed(calientes)),  # las más recientes primero
+        "total_ejecuciones": len(ejecuciones),
+        "benchmarks": len({e["id_benchmark"] for e in ejecuciones}),
+        "temp_max": max(temps) if temps else None,
+        "temp_calor": config.TEMP_CALOR,
     }
 
 

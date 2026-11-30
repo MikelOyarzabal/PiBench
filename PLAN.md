@@ -299,7 +299,7 @@ En la Pi, crear el entorno virtual con `python3 -m venv --system-site-packages v
 - [x] README completo: conexiones (con foto o esquema), instalación y ejecución.
 
 ### Fase 9: Defensa
-- [ ] Gráfica de speedup frente a nº de procesos (1–4) con datos reales de la Pi (página `/resultados`; falta completar los datos con 1-3 procesos en la Pi).
+- [x] Gráfica de speedup frente a nº de procesos (1–4) con datos reales de la Pi (página `/resultados`; las ejecuciones con calor, aparte).
 - [x] Explicación del GIL: por qué los hilos no aceleran el cálculo pero sí sirven para la entrada/salida.
 - [x] Por qué no se llega a un speedup de 4 exacto: reparto del trabajo, coste de crear procesos y *throttling* térmico.
 - [x] Diagrama de procesos e hilos (el de la sección 3).
