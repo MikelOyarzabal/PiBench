@@ -121,6 +121,17 @@ h3 { margin: 16px 0 8px; font-size: 0.9rem; color: var(--texto-2); font-weight: 
 .fractal { width: 100%; height: auto; border-radius: 8px; display: block; }
 .pie-imagen { margin: 8px 0 0; font-size: 0.9rem; color: var(--texto-2); }
 
+/* Página de resultados */
+.resumen { display: flex; flex-wrap: wrap; gap: 16px 48px; align-items: flex-end; }
+.resumen-cifra { display: flex; flex-direction: column; }
+.resumen-valor { font-size: clamp(2.6rem, 8vw, 4.5rem); font-weight: 700; line-height: 1.05; }
+.resumen-valor-pequeno { font-size: clamp(1.6rem, 4.5vw, 2.4rem); }
+.resumen-nombre { color: var(--texto-2); font-size: 1rem; }
+.aviso { border-color: var(--aviso); border-width: 2px; }
+.lista { padding-left: 1.2em; margin: 8px 0; }
+.lista li { margin-bottom: 6px; }
+a.boton { text-decoration: none; white-space: nowrap; }
+
 /* Tabla */
 .tabla-contenedor { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }

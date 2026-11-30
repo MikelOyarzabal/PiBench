@@ -1,8 +1,9 @@
 """Prueba de robustez: lanza N benchmarks seguidos y comprueba que todo va bien.
 
 Con PiBench ya en marcha (python main.py), en otra terminal de la misma máquina:
-    python -m herramientas.prueba_estres            # 20 benchmarks
+    python -m herramientas.prueba_estres                    # 20 benchmarks
     python -m herramientas.prueba_estres --n 5
+    python -m herramientas.prueba_estres --barrido --n 3    # 3 barridos (1, 2, 3 y 4 procesos)
 
 Lanza cada benchmark por la API web (igual que el botón "Lanzar") y después comprueba:
   - que el benchmark termina (y en un tiempo razonable);
@@ -56,14 +57,14 @@ def esperar_reposo(url):
         time.sleep(0.5)
 
 
-def un_benchmark(url):
-    """Lanza un benchmark y espera a que termine. Devuelve (id, segundos)."""
+def un_benchmark(url, orden="lanzar"):
+    """Lanza un benchmark ("lanzar" o "barrido") y espera a que termine. Devuelve (id, segundos)."""
     esperar_reposo(url)
     antes = id_imagen(url)
     inicio = time.monotonic()
-    respuesta = requests.post(f"{url}/api/lanzar", timeout=5)
+    respuesta = requests.post(f"{url}/api/{orden}", timeout=5)
     if respuesta.status_code != 202:
-        raise RuntimeError(f"/api/lanzar respondió {respuesta.status_code}: {respuesta.text}")
+        raise RuntimeError(f"/api/{orden} respondió {respuesta.status_code}: {respuesta.text}")
 
     # Termina cuando aparece la imagen nueva (se guarda al final) y ya no está en curso.
     while True:
@@ -76,20 +77,31 @@ def un_benchmark(url):
         time.sleep(0.5)
 
 
-def comprobar_ejecuciones(url, id_benchmark):
+def comprobar_ejecuciones(url, id_benchmark, barrido=False):
+    """Comprueba lo guardado de un benchmark. Devuelve secuencial, hilos y la ejecución
+    con más procesos."""
     ejecuciones = [e for e in requests.get(f"{url}/api/ejecuciones?limite=20", timeout=5).json()
                    if e["id_benchmark"] == id_benchmark]
-    versiones = sorted(e["version"] for e in ejecuciones)
-    if versiones != ["hilos", "procesos", "secuencial"]:
+    versiones = sorted((e["version"], e["n_trabajadores"]) for e in ejecuciones)
+    procesos = sorted(n for v, n in versiones if v == "procesos")
+    esperados = list(range(1, len(procesos) + 1)) if barrido else procesos[:1]
+    if (sum(v == "secuencial" for v, _ in versiones) != 1 or sum(v == "hilos" for v, _ in versiones) != 1
+            or not procesos or procesos != esperados or (barrido and len(procesos) < 4)):
         raise RuntimeError(f"ejecuciones guardadas inesperadas: {versiones}")
-    return {e["version"]: e for e in ejecuciones}
+    resultado = {e["version"]: e for e in ejecuciones if e["version"] != "procesos"}
+    resultado["procesos"] = max((e for e in ejecuciones if e["version"] == "procesos"),
+                                key=lambda e: e["n_trabajadores"])
+    return resultado
 
 
 def main():
     parser = argparse.ArgumentParser(description="Lanza N benchmarks seguidos y comprueba que todo va bien")
     parser.add_argument("--n", type=int, default=20)
     parser.add_argument("--url", default="http://localhost:5000")
+    parser.add_argument("--barrido", action="store_true",
+                        help="lanzar barridos (1, 2, 3 y 4 procesos) en vez de benchmarks normales")
     args = parser.parse_args()
+    orden = "barrido" if args.barrido else "lanzar"
 
     principal = buscar_pibench()
     if principal is None:
@@ -108,8 +120,8 @@ def main():
     speedups = []
     for i in range(1, args.n + 1):
         try:
-            id_benchmark, duracion = un_benchmark(args.url)
-            e = comprobar_ejecuciones(args.url, id_benchmark)
+            id_benchmark, duracion = un_benchmark(args.url, orden)
+            e = comprobar_ejecuciones(args.url, id_benchmark, args.barrido)
             n_procesos, memoria = procesos_y_memoria(principal)
             speedups.append(e["procesos"]["speedup"])
             print(f"{i:>3} {id_benchmark:>5} {duracion:>6.1f}s {e['secuencial']['tiempo_s']:>9.2f}s "

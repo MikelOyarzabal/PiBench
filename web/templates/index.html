@@ -12,7 +12,10 @@
       <h1>PiBench</h1>
       <p class="subtitulo">Secuencial vs hilos vs procesos en una Raspberry Pi 5 · Arquitectura de Computadores, grupo 10</p>
     </div>
-    {% if simulado %}<span class="etiqueta etiqueta-aviso">Modo simulado</span>{% endif %}
+    <div class="botones">
+      {% if simulado %}<span class="etiqueta etiqueta-aviso">Modo simulado</span>{% endif %}
+      <a class="boton" href="{{ url_for('resultados') }}">Resultados →</a>
+    </div>
   </header>
 
   <main class="rejilla">

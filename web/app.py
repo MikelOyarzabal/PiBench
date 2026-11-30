@@ -16,6 +16,8 @@ API:
   POST /api/barrido              lanza el barrido con 1, 2, 3 y 4 procesos
   POST /api/procesos             cambia el nº de procesos (como el pulsador 2)
   GET  /imagen                   última imagen del fractal (PNG)
+  GET  /resultados               página de resultados (para la defensa)
+  GET  /api/resultados           medias de todas las ejecuciones por versión y nº de procesos
 """
 
 import logging
@@ -68,6 +70,16 @@ def crear_app(db, cola_eventos, en_curso, n_procesos):
             imagen=leer_info_png(config.RUTA_IMAGEN),  # {"paleta", "id_benchmark"} o None
         )
 
+    @app.get("/resultados")
+    def resultados():
+        return render_template("resultados.html", max_procesos=config.MAX_PROCESOS,
+                               hilos=config.HILOS, ancho=config.ANCHO, alto=config.ALTO,
+                               max_iter=config.MAX_ITER)
+
+    @app.get("/api/resultados")
+    def api_resultados():
+        return jsonify(calcular_resultados(db.resumen_resultados(), db.numero_benchmarks()))
+
     @app.get("/api/ejecuciones")
     def api_ejecuciones():
         limite = min(request.args.get("limite", 50, type=int), 1000)
@@ -98,6 +110,27 @@ def crear_app(db, cola_eventos, en_curso, n_procesos):
         return send_file(config.RUTA_IMAGEN, mimetype="image/png", max_age=0)
 
     return app
+
+
+def calcular_resultados(filas, n_benchmarks):
+    """Organiza las medias de la base de datos para la página de resultados.
+
+    `filas` viene de BaseDatos.resumen_resultados(). Devuelve la versión secuencial,
+    la de hilos (con config.HILOS hilos), la de procesos para cada N de 1 a
+    MAX_PROCESOS, y qué N no tienen todavía ninguna ejecución.
+    """
+    def buscar(version, n):
+        return next((f for f in filas if f["version"] == version and f["n_trabajadores"] == n), None)
+
+    procesos = {n: buscar("procesos", n) for n in range(1, config.MAX_PROCESOS + 1)}
+    return {
+        "secuencial": buscar("secuencial", 1),
+        "hilos": buscar("hilos", config.HILOS),
+        "procesos": {str(n): fila for n, fila in procesos.items()},
+        "faltan_procesos": [n for n, fila in procesos.items() if fila is None],
+        "total_ejecuciones": sum(f["ejecuciones"] for f in filas),
+        "benchmarks": n_benchmarks,
+    }
 
 
 def proceso_web(cola_eventos, en_curso, n_procesos):

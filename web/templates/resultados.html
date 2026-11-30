@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PiBench · Resultados</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
+</head>
+<body data-max-procesos="{{ max_procesos }}" data-hilos="{{ hilos }}">
+  <header class="cabecera">
+    <div>
+      <h1>Resultados</h1>
+      <p class="subtitulo">
+        Medias de todas las ejecuciones guardadas · fractal de Mandelbrot {{ ancho }}×{{ alto }},
+        {{ max_iter }} iteraciones · Raspberry Pi 5 (4 núcleos)
+      </p>
+    </div>
+    <a class="boton" href="{{ url_for('inicio') }}">← Panel en directo</a>
+  </header>
+
+  <main class="rejilla">
+    <!-- Resumen en grande -->
+    <section class="tarjeta ancha">
+      <div class="resumen">
+        <div class="resumen-cifra">
+          <span class="resumen-valor" id="speedup-procesos">—</span>
+          <span class="resumen-nombre">speedup con <strong>{{ max_procesos }} procesos</strong></span>
+        </div>
+        <div class="resumen-cifra">
+          <span class="resumen-valor" id="speedup-hilos">—</span>
+          <span class="resumen-nombre">speedup con <strong>{{ hilos }} hilos</strong></span>
+        </div>
+        <div class="resumen-cifra">
+          <span class="resumen-valor resumen-valor-pequeno" id="tiempos">—</span>
+          <span class="resumen-nombre">secuencial → {{ max_procesos }} procesos</span>
+        </div>
+      </div>
+      <p class="secundario" id="base-datos">—</p>
+    </section>
+
+    <!-- Aviso si faltan datos -->
+    <section class="tarjeta ancha aviso" id="aviso-faltan" hidden>
+      <h2>Faltan datos para la gráfica de speedup</h2>
+      <p id="texto-faltan"></p>
+      <button class="boton boton-principal" id="boton-barrido">Lanzar barrido 1–{{ max_procesos }} procesos</button>
+      <span class="secundario" id="mensaje-barrido"></span>
+    </section>
+
+    <!-- Gráficas -->
+    <section class="tarjeta">
+      <h2>Speedup frente a nº de procesos</h2>
+      <div class="grafica"><canvas id="grafica-speedup" aria-label="Speedup medio con 1 a 4 procesos frente al ideal"></canvas></div>
+      <p class="ayuda">Speedup = tiempo secuencial / tiempo con N procesos. La línea discontinua es el ideal (speedup = N).</p>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Tiempo medio por versión</h2>
+      <div class="grafica"><canvas id="grafica-tiempos" aria-label="Tiempo medio de la versión secuencial, con hilos y con procesos"></canvas></div>
+      <p class="ayuda">Mismo cálculo y misma imagen en las tres versiones; solo cambia cómo se reparte.</p>
+    </section>
+
+    <!-- Explicación -->
+    <section class="tarjeta">
+      <h2>¿Por qué los hilos no aceleran?</h2>
+      <p>En Python (CPython) solo un hilo ejecuta código Python a la vez: el <strong>GIL</strong>
+        (<em>Global Interpreter Lock</em>). Los 4 hilos se turnan en un solo núcleo, así que el
+        cálculo tarda lo mismo que en secuencial.</p>
+      <p>Los hilos sí sirven cuando se pasa el tiempo <strong>esperando</strong> (entrada/salida):
+        mientras uno espera, el GIL queda libre. Por eso el controlador usa hilos para los pulsadores,
+        los LEDs, los sensores y Telegram.</p>
+    </section>
+
+    <section class="tarjeta">
+      <h2>¿Por qué los procesos no llegan a 4?</h2>
+      <p>Cada proceso tiene su propio intérprete y su propio GIL: sí calculan a la vez en los 4 núcleos.
+        Pero no todo se reparte:</p>
+      <ul class="lista">
+        <li><strong>Parte secuencial</strong> (ley de Amdahl): crear el Pool, repartir los bloques y
+          juntar los resultados. Con el speedup medido, equivale a un <strong id="fraccion-serie">—</strong>
+          del trabajo que no se paraleliza.</li>
+        <li><strong>Reparto desigual:</strong> las filas del centro del fractal cuestan más; por eso
+          cada proceso recibe varios bloques pequeños.</li>
+        <li><strong>Los 4 núcleos no están libres del todo:</strong> el sistema, la web y el monitor
+          también los usan.</li>
+        <li><strong>Temperatura:</strong> hacia 85 °C la Pi baja la frecuencia (<em>throttling</em>).
+          Máxima registrada: <strong id="temp-max">—</strong>.</li>
+      </ul>
+      <p class="secundario">Eficiencia con <span id="n-max">{{ max_procesos }}</span> procesos
+        (speedup / nº de procesos): <strong id="eficiencia">—</strong>.</p>
+    </section>
+
+    <!-- Tabla -->
+    <section class="tarjeta ancha">
+      <h2>Detalle</h2>
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr><th>Versión</th><th class="num">Trabajadores</th><th class="num">Ejecuciones</th>
+                <th class="num">Tiempo medio</th><th class="num">Speedup medio</th>
+                <th class="num">Mín – máx</th><th class="num">Eficiencia</th></tr>
+          </thead>
+          <tbody id="tabla-resultados">
+            <tr><td colspan="7" class="secundario">Sin ejecuciones todavía.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"
+          onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';document.head.appendChild(s);"></script>
+  <script src="{{ url_for('static', filename='resultados.js') }}"></script>
+</body>
+</html>

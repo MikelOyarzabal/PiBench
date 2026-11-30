@@ -113,6 +113,28 @@ class BaseDatos:
         """Las ejecuciones más recientes primero."""
         return self._consultar("SELECT * FROM ejecuciones ORDER BY id DESC LIMIT ?", (limite,))
 
+    def resumen_resultados(self):
+        """Medias de todas las ejecuciones, por versión y nº de trabajadores.
+
+        Devuelve una lista de diccionarios con: version, n_trabajadores, ejecuciones,
+        tiempo_medio, speedup_medio, speedup_min, speedup_max y temp_max.
+        """
+        return self._consultar("""
+            SELECT version, n_trabajadores,
+                   COUNT(*)          AS ejecuciones,
+                   AVG(tiempo_s)     AS tiempo_medio,
+                   AVG(speedup)      AS speedup_medio,
+                   MIN(speedup)      AS speedup_min,
+                   MAX(speedup)      AS speedup_max,
+                   MAX(temp_cpu_max) AS temp_max
+            FROM ejecuciones
+            GROUP BY version, n_trabajadores
+            ORDER BY version, n_trabajadores
+        """)
+
+    def numero_benchmarks(self):
+        return self._consultar("SELECT COUNT(DISTINCT id_benchmark) AS n FROM ejecuciones")[0]["n"]
+
     def ejecuciones_de(self, id_benchmark):
         return self._consultar("SELECT * FROM ejecuciones WHERE id_benchmark = ? ORDER BY id",
                                (id_benchmark,))

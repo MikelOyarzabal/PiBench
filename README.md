@@ -15,30 +15,48 @@ Resultado típico en la Pi 5 (800×600, 500 iteraciones):
 | Procesos (2) | 3,8 s | 2,0 |
 | Procesos (4) | 2,0 s | 3,85 |
 
-El plan completo y las decisiones de diseño están en [PLAN.md](PLAN.md).
+El plan completo y las decisiones de diseño están en [PLAN.md](PLAN.md); el guion de la defensa,
+en [DEFENSA.md](DEFENSA.md). Los resultados medios, en la web: `http://grupo10.local:5000/resultados`.
 
-## Arquitectura
+## Arquitectura: procesos e hilos
 
 ```
- Pulsadores ─┐                         ┌──────────────────────┐
- Web ────────┴─► cola_eventos ─► hilo  │ Proceso BENCHMARK    │
-                                 puls. ├► cola_ordenes ──────►│  Pool de N procesos  │
-                                       │                      └──────────┬───────────┘
- ┌──────────── Proceso CONTROLADOR (main.py) ──────────┐                 │ cola_resultados
- │ hilos: pulsadores · LEDs · monitor · resultados ·   │◄────────────────┘
- │        telegram                                     │
- └──────────┬──────────────────────────┬───────────────┘
-            │ SQLite (modo WAL)        │ memoria compartida (en curso, nº procesos)
-            ▼                          ▼
- ┌──────────── Proceso WEB (Flask) ────────────────────┐
- │ dashboard, API, gráficas, imagen del fractal        │
- └─────────────────────────────────────────────────────┘
+              cola_eventos            cola_ordenes          cola_resultados
+ Pulsadores ─┐          ┌─────────────────┐       ┌───────────────────┐
+ Web ────────┴─────────►│ hilo pulsadores │──────►│ Proceso BENCHMARK │──────► hilo resultados ─┬─► SQLite
+                        └─────────────────┘       │ Pool de 1–4 proc. │                         └─► hilo telegram ─► Telegram
+                                                  └───────────────────┘
+
+ hilo monitor ─► SQLite (lecturas)  ◄── Proceso WEB: lee SQLite y la memoria compartida y lo muestra
+ hilo LEDs ─► LED 1 (estado) y LED 2 (alerta / nº de procesos)
 ```
 
-- **3 procesos** (controlador, benchmark, web) + el **Pool** de 1–4 trabajadores durante el cálculo.
-- **5 hilos** propios en el controlador (+ uno más de teclado en modo simulado).
-- **3 formas de comunicación entre procesos:** colas (`multiprocessing.Queue`), memoria compartida
-  (`multiprocessing.Value`) y SQLite.
+Los hilos `pulsadores`, `LEDs`, `monitor`, `resultados` y `telegram` son del proceso **controlador**
+(`main.py`). Comunicación entre procesos de tres formas: **colas** (`multiprocessing.Queue`),
+**memoria compartida** (`multiprocessing.Value`: benchmark en curso y nº de procesos) y **SQLite**.
+
+### Procesos (y por qué cada uno es un proceso aparte)
+
+| Proceso | Qué hace | Por qué existe |
+|---|---|---|
+| **Controlador** (`main.py`) | Arranca todo, tiene los hilos y es el único que toca los GPIO. | Coordina el resto y hace el cierre limpio; si los GPIO los tocaran varios procesos habría conflictos. |
+| **Benchmark** (`benchmark/benchmark_worker.py`) | Espera órdenes y ejecuta el benchmark. | Pone la CPU al 100 %: en el mismo proceso que los pulsadores o la web, los dejaría sin respuesta. |
+| **Pool** de 1–4 procesos (`multiprocessing.Pool`) | Calcula los bloques de filas del fractal. | Cada proceso tiene su propio GIL: es la única forma de que Python calcule en los 4 núcleos a la vez. |
+| **Web** (`web/app.py`, Flask) | Dashboard, API y página de resultados. | Si la web falla, el hardware y el benchmark siguen funcionando. |
+
+### Hilos del controlador (y por qué cada uno es un hilo aparte)
+
+| Hilo | Qué hace | Por qué existe |
+|---|---|---|
+| **pulsadores** | Convierte las pulsaciones (y los botones de la web) en órdenes. | Las funciones de gpiozero solo dejan el evento en una cola y vuelven; así nunca se bloquea la detección de pulsaciones. |
+| **LEDs** | Parpadeo del LED 1 durante el benchmark; LED 2 con la alerta y el nº de procesos. | El parpadeo necesita un bucle con esperas que no debe frenar a nadie. |
+| **monitor** | Lee cada 2 s la temperatura, el uso de cada núcleo, el throttling y el DHT11; lo guarda y decide la alerta. | Leer el DHT11 puede tardar hasta 1 s: en su propio hilo no retrasa al resto. |
+| **resultados** | Recibe los resultados del benchmark, los guarda en SQLite y prepara el resumen. | Se pasa el tiempo esperando mensajes en `cola_resultados`. |
+| **telegram** | Envía los mensajes de su cola a Telegram. | Un envío puede tardar 5 s o fallar sin Internet; con su cola, nadie más espera. |
+
+Todos esperan casi todo el tiempo (entrada/salida), justo el caso en el que los hilos sí funcionan
+bien en Python. Se sincronizan con un **`Lock`** para el estado compartido (`estado.py`), un
+**`Event` `parar`** para el cierre limpio y **colas** para pasarse datos.
 
 ## Hardware
 
@@ -48,6 +66,10 @@ El plan completo y las decisiones de diseño están en [PLAN.md](PLAN.md).
 - Grove "Temperature & Humidity Sensor v1.2" (**DHT11**: pines GND, VCC, NC, SIG).
 
 > ⚠️ Todo a **3,3 V**, nunca a 5 V (pines 2 y 4): los GPIO de la Pi solo admiten 3,3 V.
+
+![Foto del montaje: Raspberry Pi 5, los dos módulos LED-pulsador y el sensor DHT11](montaje.jpg)
+
+<!-- La foto va en la carpeta raíz del proyecto con el nombre montaje.jpg -->
 
 ### Conexiones
 
@@ -162,6 +184,11 @@ gráficas de temperatura, tiempos y speedup, histórico de ejecuciones y el últ
 benchmark con una paleta de color distinta). Chart.js está copiado en `web/static/vendor/`, así que
 funciona sin Internet.
 
+La página **`/resultados`** resume todas las ejecuciones guardadas: speedup medio con 4 procesos y
+con 4 hilos, gráfica de speedup frente a nº de procesos (con la línea ideal), tiempo medio por
+versión y la explicación (GIL, ley de Amdahl). Si faltan ejecuciones con algún nº de procesos,
+lo avisa y permite lanzar un barrido.
+
 ### Telegram
 
 Si `.env` tiene `TELEGRAM_TOKEN` y `TELEGRAM_CHAT_ID`, PiBench envía un mensaje al arrancar, un
@@ -202,7 +229,8 @@ mismos pines y el puerto 5000): páralo antes con `sudo systemctl stop pibench`.
 
 ```bash
 pytest                                   # tests (en el portátil o en la Pi)
-python -m herramientas.prueba_estres     # con main.py en marcha: 20 benchmarks seguidos
+python -m herramientas.prueba_estres     # con PiBench en marcha: 20 benchmarks seguidos
+python -m herramientas.prueba_estres --barrido --n 3   # 3 barridos (1, 2, 3 y 4 procesos)
 ```
 
 La prueba de estrés lanza los benchmarks por la API web y comprueba que terminan, que se guardan sus

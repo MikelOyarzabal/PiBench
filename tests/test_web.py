@@ -105,6 +105,45 @@ def test_lecturas(entorno):
     assert [l["temp_cpu"] for l in datos] == [50.0, 51.0]
 
 
+def test_pagina_resultados(entorno):
+    cliente, *_ = entorno
+    respuesta = cliente.get("/resultados")
+    assert respuesta.status_code == 200
+    assert "¿Por qué los hilos no aceleran?" in respuesta.get_data(as_text=True)
+
+
+def test_resultados_sin_datos(entorno):
+    cliente, *_ = entorno
+    datos = cliente.get("/api/resultados").get_json()
+    assert datos["total_ejecuciones"] == 0
+    assert datos["secuencial"] is None and datos["hilos"] is None
+    assert datos["faltan_procesos"] == [1, 2, 3, 4]
+
+
+def test_resultados_medias_y_lo_que_falta(entorno):
+    cliente, db, *_ = entorno
+    # Dos benchmarks con 4 procesos y uno con 2: faltan 1 y 3.
+    for id_b, s4 in ((1, 3.80), (2, 3.90)):
+        db.guardar_ejecucion(ejecucion(id_b, "secuencial", 1, 7.6, 1.0))
+        db.guardar_ejecucion(ejecucion(id_b, "hilos", 4, 7.6, 1.0))
+        db.guardar_ejecucion(ejecucion(id_b, "procesos", 4, 7.6 / s4, s4))
+    db.guardar_ejecucion(ejecucion(3, "secuencial", 1, 7.6, 1.0))
+    db.guardar_ejecucion(ejecucion(3, "hilos", 4, 7.6, 1.0))
+    db.guardar_ejecucion(ejecucion(3, "procesos", 2, 3.8, 2.0))
+
+    datos = cliente.get("/api/resultados").get_json()
+    assert datos["procesos"]["4"]["speedup_medio"] == pytest.approx(3.85)
+    assert datos["procesos"]["4"]["ejecuciones"] == 2
+    assert (datos["procesos"]["4"]["speedup_min"], datos["procesos"]["4"]["speedup_max"]) == (3.8, 3.9)
+    assert datos["procesos"]["2"]["speedup_medio"] == 2.0
+    assert datos["procesos"]["1"] is None
+    assert datos["hilos"]["speedup_medio"] == 1.0
+    assert datos["secuencial"]["tiempo_medio"] == pytest.approx(7.6)
+    assert datos["faltan_procesos"] == [1, 3]
+    assert datos["total_ejecuciones"] == 9
+    assert datos["benchmarks"] == 3
+
+
 def test_imagen_y_su_paleta(entorno):
     cliente, *_ = entorno
     assert cliente.get("/imagen").status_code == 404
