@@ -92,6 +92,10 @@ MAX_MENSAJES_PENDIENTES = 20 # sin Internet, no acumular mensajes sin límite
 # sí se enciende cada vez). Con benchmarks seguidos la alerta se activa y desactiva
 # en cada uno, y sin este límite llegaban varios avisos por minuto.
 INTERVALO_AVISOS_ALERTA_S = 10 * 60
+# Al encender la Pi, la red puede tardar más que PiBench en estar lista: el mensaje de
+# arranque se reintenta cada REINTENTO_ARRANQUE_S durante MAX_REINTENTO_ARRANQUE_S.
+REINTENTO_ARRANQUE_S = 10
+MAX_REINTENTO_ARRANQUE_S = 2 * 60
 
 # --- Hilos del controlador ---
 INTERVALO_MONITOR_S = 2.0            # lecturas de temperatura y uso normales

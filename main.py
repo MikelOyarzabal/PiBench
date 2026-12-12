@@ -189,7 +189,7 @@ def main():
     ]
     if notificador.activo:
         hilos.append(threading.Thread(target=notificador.hilo, name="telegram", args=(parar,)))
-        notificador.enviar("PiBench en marcha. Te avisaré al terminar cada benchmark.")
+        notificador.enviar("PiBench en marcha. Te avisaré al terminar cada benchmark.", reintentar=True)
     else:
         log.warning("Telegram desactivado: falta TELEGRAM_TOKEN o TELEGRAM_CHAT_ID en .env")
     for hilo in hilos:

@@ -6,10 +6,12 @@ Internet) lo hace el hilo "telegram", así nunca se bloquea al resto.
 
 Si no hay token o chat_id en .env, el notificador queda desactivado y
 `enviar` no hace nada. Si no hay Internet, se registra un aviso y se sigue.
+Solo el mensaje de arranque se reintenta (ver `enviar(..., reintentar=True)`).
 """
 
 import logging
 import queue
+import time
 
 import requests
 
@@ -27,23 +29,53 @@ class NotificadorTelegram:
         self.activo = bool(token and chat_id)
         self.cola = queue.Queue(maxsize=config.MAX_MENSAJES_PENDIENTES)
 
-    def enviar(self, texto):
-        """Deja un mensaje para enviar. No espera nunca."""
+    def enviar(self, texto, reintentar=False):
+        """Deja un mensaje para enviar. No espera nunca.
+
+        Con `reintentar=True`, si el envío falla se vuelve a intentar cada
+        REINTENTO_ARRANQUE_S segundos, durante MAX_REINTENTO_ARRANQUE_S como mucho.
+        """
         if not self.activo:
             return
         try:
-            self.cola.put_nowait(texto)
+            self.cola.put_nowait((texto, reintentar))
         except queue.Full:
             log.warning("Telegram: demasiados mensajes pendientes, se descarta uno")
 
     def hilo(self, parar):
-        """Hilo "telegram": envía los mensajes de la cola hasta que se active `parar`."""
+        """Hilo "telegram": envía los mensajes de la cola hasta que se active `parar`.
+
+        Entre reintento y reintento no se queda esperando: sigue atendiendo la cola,
+        así que no retrasa los demás mensajes ni el cierre del programa.
+        """
+        pendientes = []  # mensajes por reintentar: (texto, próximo intento, hora límite)
         while not parar.is_set():
             try:
-                texto = self.cola.get(timeout=0.5)
+                texto, reintentar = self.cola.get(timeout=0.5)
+                inicio = time.monotonic()
+                if not self.mandar(texto) and reintentar:
+                    log.info("Telegram: se reintentará cada %g s durante %g s",
+                             config.REINTENTO_ARRANQUE_S, config.MAX_REINTENTO_ARRANQUE_S)
+                    pendientes.append((texto, inicio + config.REINTENTO_ARRANQUE_S,
+                                       inicio + config.MAX_REINTENTO_ARRANQUE_S))
             except queue.Empty:
-                continue
-            self.mandar(texto)
+                pass
+            pendientes = self._reintentar(pendientes)
+
+    def _reintentar(self, pendientes):
+        """Reintenta los mensajes a los que ya les toca. Devuelve los que siguen pendientes."""
+        siguen = []
+        for texto, proximo, limite in pendientes:
+            ahora = time.monotonic()
+            if ahora < proximo:
+                siguen.append((texto, proximo, limite))  # todavía no le toca
+            elif self.mandar(texto):
+                pass  # enviado: deja de estar pendiente
+            elif ahora + config.REINTENTO_ARRANQUE_S <= limite:
+                siguen.append((texto, ahora + config.REINTENTO_ARRANQUE_S, limite))
+            else:
+                log.warning("Telegram: se deja de reintentar (%s)", texto.splitlines()[0])
+        return siguen
 
     def mandar(self, texto):
         """Envía un mensaje ahora mismo. Devuelve True si Telegram lo ha aceptado."""

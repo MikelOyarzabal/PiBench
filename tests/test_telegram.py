@@ -86,6 +86,73 @@ def test_cola_llena_descarta_sin_bloquear():
     assert notificador.cola.qsize() == config.MAX_MENSAJES_PENDIENTES
 
 
+# --- Reintentos del mensaje de arranque ---
+
+def probar_hilo(monkeypatch, fallos, acciones, segundos, intervalo=0.1, maximo=5):
+    """Ejecuta el hilo telegram con una red que falla los primeros `fallos` envíos de
+    cada texto. Devuelve la lista de textos que se ha intentado enviar, en orden."""
+    monkeypatch.setattr(config, "REINTENTO_ARRANQUE_S", intervalo)
+    monkeypatch.setattr(config, "MAX_REINTENTO_ARRANQUE_S", maximo)
+    intentos = []
+
+    def post_falso(url, data, timeout):
+        intentos.append(data["text"])
+        if intentos.count(data["text"]) <= fallos.get(data["text"], 0):
+            raise requests.ConnectionError("Network is unreachable")
+        return RespuestaFalsa()
+
+    monkeypatch.setattr(telegram.requests, "post", post_falso)
+    notificador = NotificadorTelegram(TOKEN, "42")
+    acciones(notificador)
+    parar = threading.Event()
+    hilo = threading.Thread(target=notificador.hilo, args=(parar,))
+    hilo.start()
+    time.sleep(segundos)
+    parar.set()
+    hilo.join(timeout=2)
+    assert not hilo.is_alive()
+    return intentos
+
+
+def test_arranque_se_reintenta_hasta_que_hay_red(monkeypatch):
+    intentos = probar_hilo(monkeypatch, {"arranque": 2},
+                           lambda n: n.enviar("arranque", reintentar=True), segundos=2.5)
+    assert intentos == ["arranque"] * 3  # dos fallos, el bueno, y ya no se repite
+
+
+def test_arranque_se_rinde_al_pasar_el_limite(monkeypatch, caplog):
+    with caplog.at_level(logging.WARNING):
+        intentos = probar_hilo(monkeypatch, {"arranque": 1000},
+                               lambda n: n.enviar("arranque", reintentar=True),
+                               segundos=3, maximo=1)
+    assert 2 <= len(intentos) <= 4
+    assert "se deja de reintentar" in caplog.text
+
+
+def test_los_mensajes_normales_no_se_reintentan(monkeypatch):
+    intentos = probar_hilo(monkeypatch, {"resumen": 1000}, lambda n: n.enviar("resumen"),
+                           segundos=1.5)
+    assert intentos == ["resumen"]
+
+
+def test_reintentar_no_retrasa_otros_mensajes_ni_el_cierre(monkeypatch):
+    def acciones(notificador):
+        notificador.enviar("arranque", reintentar=True)
+        notificador.enviar("resumen")
+
+    inicio = time.monotonic()
+    # Intervalo largo: si el hilo se durmiera entre reintentos, "resumen" no saldría.
+    intentos = probar_hilo(monkeypatch, {"arranque": 1000}, acciones, segundos=0.5,
+                           intervalo=30, maximo=60)
+    assert intentos == ["arranque", "resumen"]
+    assert time.monotonic() - inicio < 2  # y al cerrar no espera al siguiente reintento
+
+
+def test_valores_de_los_reintentos():
+    assert config.REINTENTO_ARRANQUE_S == 10
+    assert config.MAX_REINTENTO_ARRANQUE_S == 120
+
+
 # --- Sin Internet o con errores: no falla y el token no sale en el log ---
 
 def test_sin_internet(monkeypatch, caplog):

@@ -194,7 +194,8 @@ lo avisa y permite lanzar un barrido.
 Si `.env` tiene `TELEGRAM_TOKEN` y `TELEGRAM_CHAT_ID`, PiBench envía un mensaje al arrancar, un
 resumen al terminar cada benchmark (tiempos, speedup, temperaturas) y un aviso cuando se enciende
 el LED de alerta. Si falta el token o no hay Internet, el programa funciona igual: solo deja un
-aviso en el log.
+aviso en el log. El mensaje de arranque, además, se reintenta cada 10 s durante 2 minutos, porque al
+encender la Pi la red puede tardar en estar lista.
 
 ### Datos
 

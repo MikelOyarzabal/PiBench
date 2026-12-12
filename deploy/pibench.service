@@ -17,7 +17,7 @@
 Description=PiBench: benchmark secuencial vs hilos vs procesos
 # Esperar a que la red esté configurada, para que el mensaje de Telegram
 # "PiBench en marcha" pueda salir al arrancar. (Si aun así no hay Internet,
-# PiBench arranca igual y solo deja un aviso en el log.)
+# PiBench arranca igual y reintenta ese mensaje cada 10 s durante 2 minutos.)
 Wants=network-online.target
 After=network-online.target
 
