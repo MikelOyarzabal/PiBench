@@ -5,12 +5,15 @@ sus parámetros y no toca nada global. Por eso se puede ejecutar a la vez en
 varios hilos o procesos sin ningún problema.
 """
 
+import logging
 import os
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 import config
+
+log = logging.getLogger(__name__)
 
 
 def calcular_filas(fila_inicio, fila_fin, ancho, alto, max_iter):
@@ -103,6 +106,10 @@ def guardar_png(iteraciones, ancho, alto, max_iter, ruta, paleta=NOMBRES_PALETAS
 
     El nombre de la paleta y el nº de benchmark se guardan dentro del propio PNG
     (metadatos de texto), así la web siempre muestra el nombre correcto de la imagen.
+
+    La web (otro proceso) puede leer la imagen mientras se guarda. Por eso se escribe en
+    un archivo temporal y después se renombra con os.replace, que es atómico: quien lea
+    `ruta` encuentra la imagen anterior completa o la nueva completa, nunca una a medias.
     """
     funcion = dict(PALETAS)[paleta]
     # Tabla con el color de cada nº de iteraciones: se calcula una vez, no por píxel.
@@ -119,7 +126,17 @@ def guardar_png(iteraciones, ancho, alto, max_iter, ruta, paleta=NOMBRES_PALETAS
         info.add_text("id_benchmark", str(id_benchmark))
 
     os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
-    imagen.save(ruta, pnginfo=info)
+    temporal = f"{ruta}.tmp"  # en la misma carpeta: renombrar solo es atómico en el mismo disco
+    try:
+        imagen.save(temporal, format="PNG", pnginfo=info)
+        os.replace(temporal, ruta)
+    except PermissionError as e:
+        # Solo en Windows (modo simulado): no deja sustituir un archivo que otro proceso
+        # tiene abierto. Se conserva la imagen anterior, que sigue completa.
+        log.warning("No se pudo actualizar la imagen: %s", e)
+    finally:
+        if os.path.exists(temporal):
+            os.remove(temporal)
 
 
 def leer_info_png(ruta):

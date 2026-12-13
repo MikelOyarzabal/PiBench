@@ -20,7 +20,7 @@ import signal
 import socket
 import sys
 import threading
-import time
+
 
 import config
 from benchmark.benchmark_worker import proceso_benchmark
@@ -51,10 +51,10 @@ def procesar_resultado(estado, mensaje, db, notificador=None):
     elif tipo == "version_inicio":
         # Empieza una versión: apuntamos la temperatura inicial; el hilo monitor irá
         # actualizando la máxima mientras dure.
-        temp = sensores.temp_cpu()
+        temp, throttling = sensores.temp_cpu(), bool(sensores.throttling())  # sin el Lock: tarda
         with estado.lock:
             estado.medicion = {"temp_cpu_inicio": temp, "temp_cpu_max": temp,
-                               "throttling": bool(sensores.throttling()),
+                               "throttling": throttling,
                                "temp_ambiente": estado.temp_ambiente}  # última del monitor
 
     elif tipo == "ejecucion":
@@ -200,7 +200,7 @@ def main():
         hilos.append(teclado)
 
     log.info("PiBench en marcha (%d procesos). Web: http://%s:%d  Ctrl+C para salir.",
-             estado.n_procesos, "localhost" if config.SIMULADO else socket.gethostname() + ".local",
+             config.N_PROCESOS_INICIAL, "localhost" if config.SIMULADO else socket.gethostname() + ".local",
              config.PUERTO_WEB)
 
     # 3) El hilo principal solo espera: a Ctrl+C, a la tecla q o a que muera el benchmark.
@@ -214,7 +214,7 @@ def main():
             if not proceso_web_.is_alive() and not aviso_web:
                 log.error("El proceso web ha terminado; el resto sigue funcionando")
                 aviso_web = True
-            time.sleep(0.5)
+            parar.wait(0.5)  # despierta en cuanto se pide parar
     except KeyboardInterrupt:
         log.info("Ctrl+C (o SIGTERM) recibido")
     finally:

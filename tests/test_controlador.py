@@ -1,5 +1,6 @@
 """Lógica del controlador: pulsadores, nº de procesos, LEDs y resultados."""
 
+import inspect
 import queue
 import threading
 import time
@@ -8,12 +9,17 @@ import pytest
 from gpiozero import Device
 from gpiozero.pins.mock import MockFactory
 
+import main
+from benchmark import benchmark_worker, versiones
 from datos.db import BaseDatos
 from estado import Estado
+from hardware import hilos, sensores
 from hardware.gpio import Hardware, simular_pulsacion
 from hardware.hilos import (cambiar_n_procesos, hilo_leds, hilo_monitor, hilo_pulsadores,
                             pedir_benchmark)
 from main import procesar_resultado
+from notificador import telegram
+from web import app
 
 
 @pytest.fixture
@@ -163,6 +169,30 @@ def test_procesar_resultados(db):
     [fila] = db.ultimas_ejecuciones()
     assert (fila["id_benchmark"], fila["version"], fila["temp_cpu_max"]) == (1, "secuencial", 99.0)
     assert fila["temp_ambiente"] == 23.0
+
+
+def test_los_sensores_se_leen_sin_el_lock(db, monkeypatch):
+    """vcgencmd puede tardar: leerlo con el Lock cogido pararía a los demás hilos."""
+    estado = Estado()
+    lock_cogido = []
+
+    def leer(valor):
+        lock_cogido.append(estado.lock.locked())
+        return valor
+
+    monkeypatch.setattr(sensores, "temp_cpu", lambda: leer(50.0))
+    monkeypatch.setattr(sensores, "throttling", lambda: leer(True))
+    procesar_resultado(estado, {"tipo": "version_inicio", "version": "secuencial",
+                                "n_trabajadores": 1}, db)
+    assert lock_cogido == [False, False]
+    assert estado.medicion["temp_cpu_max"] == 50.0
+    assert estado.medicion["throttling"] is True
+
+
+def test_no_se_usa_sleep_para_sincronizar():
+    """Los hilos y procesos del programa esperan con Event.wait, colas o join."""
+    for modulo in (main, hilos, benchmark_worker, versiones, telegram, app):
+        assert "sleep(" not in inspect.getsource(modulo), modulo.__name__
 
 
 def test_cada_benchmark_tiene_su_id(db):

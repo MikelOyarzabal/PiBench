@@ -1,8 +1,12 @@
 """Las tres versiones del benchmark deben dar exactamente la misma imagen."""
 
+import os
+import threading
+
 import pytest
 from PIL import Image
 
+from benchmark import mandelbrot
 from benchmark.mandelbrot import (NOMBRES_PALETAS, calcular_filas, guardar_png, leer_info_png,
                                   paleta_para)
 from benchmark.versiones import con_hilos, con_procesos, dividir_en_bloques, secuencial
@@ -86,3 +90,73 @@ def test_cada_paleta_colorea_distinto_las_mismas_iteraciones(imagen_secuencial, 
     dentro = [n == MAX_ITER for n in imagen_secuencial]
     for pixeles in imagenes:
         assert [p == (0, 0, 0) for p in pixeles] == dentro
+
+
+# --- Escritura atómica del PNG (lo lee la web, que es otro proceso) ---
+
+def test_png_se_escribe_aparte_y_se_renombra(imagen_secuencial, tmp_path, monkeypatch):
+    ruta = tmp_path / "img.png"
+    guardar_png(imagen_secuencial, ANCHO, ALTO, MAX_ITER, ruta, "Fuego", 1)
+    renombrados = []
+    replace_real = os.replace
+
+    def replace_espia(origen, destino):
+        # Justo antes de renombrar: la nueva ya está completa y la vieja sigue intacta.
+        assert os.path.dirname(origen) == str(tmp_path)
+        assert leer_info_png(origen) == {"paleta": "Grises", "id_benchmark": 2}
+        assert leer_info_png(destino) == {"paleta": "Fuego", "id_benchmark": 1}
+        renombrados.append(destino)
+        replace_real(origen, destino)
+
+    monkeypatch.setattr(mandelbrot.os, "replace", replace_espia)
+    guardar_png(imagen_secuencial, ANCHO, ALTO, MAX_ITER, ruta, "Grises", 2)
+    assert len(renombrados) == 1
+    assert leer_info_png(ruta) == {"paleta": "Grises", "id_benchmark": 2}
+    assert os.listdir(tmp_path) == ["img.png"]  # no queda el temporal
+
+
+def test_si_falla_al_guardar_se_conserva_la_imagen_anterior(imagen_secuencial, tmp_path, monkeypatch):
+    ruta = tmp_path / "img.png"
+    guardar_png(imagen_secuencial, ANCHO, ALTO, MAX_ITER, ruta, "Fuego", 1)
+    anterior = ruta.read_bytes()
+
+    def save_a_medias(self, destino, **kwargs):
+        with open(destino, "wb") as f:
+            f.write(b"solo un trozo")
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(Image.Image, "save", save_a_medias)
+    with pytest.raises(OSError):
+        guardar_png(imagen_secuencial, ANCHO, ALTO, MAX_ITER, ruta, "Grises", 2)
+    assert ruta.read_bytes() == anterior
+    assert os.listdir(tmp_path) == ["img.png"]
+
+
+def test_leer_mientras_se_escribe_nunca_da_una_imagen_a_medias(imagen_secuencial, tmp_path):
+    ruta = tmp_path / "img.png"
+    guardar_png(imagen_secuencial, ANCHO, ALTO, MAX_ITER, ruta, NOMBRES_PALETAS[0], 1)
+    terminado = threading.Event()
+    leidas, errores = [], []
+
+    def lector():
+        while not terminado.is_set():
+            try:
+                with Image.open(ruta) as img:
+                    img.load()  # falla si el archivo está a medias
+                    leidas.append(img.text["paleta"])
+            except PermissionError:
+                pass  # Windows: pillado justo durante el renombrado
+            except Exception as e:
+                errores.append(e)
+
+    hilo = threading.Thread(target=lector)
+    hilo.start()
+    try:
+        for i in range(1, 101):
+            guardar_png(imagen_secuencial, ANCHO, ALTO, MAX_ITER, ruta,
+                        mandelbrot.paleta_para(i), i)
+    finally:
+        terminado.set()
+        hilo.join(timeout=5)
+    assert errores == []
+    assert leidas

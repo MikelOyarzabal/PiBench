@@ -20,8 +20,8 @@ API:
   GET  /api/resultados           medias de todas las ejecuciones por versión y nº de procesos
 """
 
+import io
 import logging
-import os
 import signal
 
 from flask import Flask, jsonify, render_template, request, send_file
@@ -104,10 +104,15 @@ def crear_app(db, cola_eventos, en_curso, n_procesos):
 
     @app.get("/imagen")
     def imagen():
-        if not os.path.exists(config.RUTA_IMAGEN):
+        # Se abre una sola vez y se lee entera: aunque el benchmark la sustituya en ese
+        # momento (os.replace), se envía una única versión completa.
+        try:
+            with open(config.RUTA_IMAGEN, "rb") as f:
+                datos = f.read()
+        except FileNotFoundError:
             return jsonify(mensaje="Todavía no hay imagen"), 404
         # max_age=0: que el navegador no guarde una imagen vieja.
-        return send_file(config.RUTA_IMAGEN, mimetype="image/png", max_age=0)
+        return send_file(io.BytesIO(datos), mimetype="image/png", max_age=0)
 
     return app
 
